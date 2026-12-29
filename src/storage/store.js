@@ -172,6 +172,15 @@ class Store {
     });
   }
 
+  updateTransaction(orderId, patch) {
+    return this.withLock((db) => {
+      const t = db.transactions[orderId];
+      if (!t) return null;
+      db.transactions[orderId] = { ...t, ...patch };
+      return structuredClone(db.transactions[orderId]);
+    });
+  }
+
   getTransaction(orderId) {
     const t = this.data.transactions[orderId];
     return t ? structuredClone(t) : null;
