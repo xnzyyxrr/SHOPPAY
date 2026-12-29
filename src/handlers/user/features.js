@@ -18,20 +18,26 @@ async function sendQrisInvoiceCard(ctx, { config, orderId, amount, fee, netAmoun
   return ctx.reply(caption, { parse_mode: 'HTML', ...kb });
 }
 
-function registerUserFeatures(bot, { store, config, notifier }) {
-  const pendingInput = new Map();
+function registerUserFeatures(bot, { store, config }) {
+  const pendingInput = new Map(); // isolasi input per userId
+  const inFlightOrders = new Set(); // cegah klik ganda cek/batal bersamaan
   const nav = new NavHistory(10);
+  const thumb = config.THUMBNAIL_URL || null;
 
   bot.action('u:home', async (ctx) => {
     await ctx.answerCbQuery().catch(() => {});
-    const u = await store.getOrCreateUser(ctx.from.id, {});
-    return withChatAction(ctx, 'upload_photo', () => sendHomeCard(ctx, u, config, true, notifier));
+    const uid = String(ctx.from.id);
+    pendingInput.delete(uid);
+    ctx.state.settings = store.getSettings();
+    const u = await store.getOrCreateUser(uid, { username: ctx.from.username || '', firstName: ctx.from.first_name || '' });
+    return withChatAction(ctx, 'upload_photo', () => sendHomeCard(ctx, u, config, true));
   });
 
   bot.action('u:about', async (ctx) => {
     await ctx.answerCbQuery().catch(() => {});
     nav.push(ctx.from.id, 'u:about');
     return renderScreen(ctx, {
+      photo: thumb,
       text: `<b>ℹ️ ABOUT ${config.BRAND_NAME}</b>\nLedger saldo, QRIS Midtrans, dan API developer.\nWatermark: <code>${config.WATERMARK}</code>`,
       backTo: 'u:home',
       nextTo: 'u:guide'
@@ -43,6 +49,7 @@ function registerUserFeatures(bot, { store, config, notifier }) {
     nav.push(ctx.from.id, 'u:guide');
     const s = store.getSettings();
     return renderScreen(ctx, {
+      photo: thumb,
       text: `<b>📖 CARA PAKAI ${config.BRAND_NAME}</b>\n1. /start → kontak asli (1/2) & lokasi (2/2).\n2. Buat QRIS (min. Rp${Number(s.MIN_TOPUP).toLocaleString('id-ID')}).\n3. API Key, Webhook, & WD (min. Rp${Number(s.MIN_WD).toLocaleString('id-ID')}).`,
       backTo: 'u:about',
       nextTo: 'u:qris'
@@ -53,6 +60,7 @@ function registerUserFeatures(bot, { store, config, notifier }) {
     await ctx.answerCbQuery().catch(() => {});
     const u = store.getUser(ctx.from.id);
     return renderScreen(ctx, {
+      photo: thumb,
       text: `<b>💰 PROFIL & SALDO • ${config.WATERMARK}</b>\nID: <code>${u.id}</code>\nSaldo: <b>Rp${Number(u.balance).toLocaleString('id-ID')}</b>\nTertahan: <b>Rp${Number(u.lockedBalance).toLocaleString('id-ID')}</b>`,
       backTo: 'u:home'
     });
@@ -63,6 +71,7 @@ function registerUserFeatures(bot, { store, config, notifier }) {
     const s = store.getSettings();
     pendingInput.set(String(ctx.from.id), { mode: 'qris' });
     return renderScreen(ctx, {
+      photo: thumb,
       text: `<b>🧾 BUAT QRIS • ${config.WATERMARK}</b>\nPilih preset atau ketik nominal (Rp${Number(s.MIN_TOPUP).toLocaleString('id-ID')} - Rp${Number(s.MAX_TOPUP).toLocaleString('id-ID')}).`,
       keyboardRows: [[
         { text: 'Rp10.000', callback_data: 'qris_preset:10000' },
@@ -76,13 +85,19 @@ function registerUserFeatures(bot, { store, config, notifier }) {
   bot.action(/^qris_preset:(\d+)$/, async (ctx) => {
     await ctx.answerCbQuery().catch(() => {});
     const amount = Number(ctx.match[1]);
-    return renderScreen(ctx, { text: `<b>KONFIRMASI QRIS • ${config.WATERMARK}</b>\nNominal: <b>Rp${amount.toLocaleString('id-ID')}</b>`, backTo: 'u:qris', nextTo: `qris_gen:${amount}` });
+    return renderScreen(ctx, {
+      photo: thumb,
+      text: `<b>KONFIRMASI QRIS • ${config.WATERMARK}</b>\nNominal: <b>Rp${amount.toLocaleString('id-ID')}</b>`,
+      backTo: 'u:qris',
+      nextTo: `qris_gen:${amount}`
+    });
   });
 
   bot.action(/^qris_gen:(\d+)$/, async (ctx) => {
     await ctx.answerCbQuery().catch(() => {});
     const amount = Number(ctx.match[1]);
     const uid = String(ctx.from.id);
+    pendingInput.delete(uid);
     const s = store.getSettings();
     const orderId = `SP-${Date.now()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
     const fee = Math.round(s.TOPUP_FEE_FLAT + (amount * s.TOPUP_FEE_PERCENT) / 100);
@@ -142,35 +157,47 @@ function registerUserFeatures(bot, { store, config, notifier }) {
     await ctx.answerCbQuery().catch(() => {});
     const u = store.getUser(ctx.from.id);
     const lines = (u.mutations || []).slice(0, 8).map((m) => `• [${m.type}] Rp${Number(m.amount).toLocaleString('id-ID')}`);
-    return renderScreen(ctx, { text: `<b>📜 RIWAYAT • ${config.WATERMARK}</b>\n` + (lines.join('\n') || 'Kosong'), backTo: 'u:home' });
+    return renderScreen(ctx, { photo: thumb, text: `<b>📜 RIWAYAT • ${config.WATERMARK}</b>\n` + (lines.join('\n') || 'Kosong'), backTo: 'u:home' });
   });
 
   bot.action('u:help', async (ctx) => {
     await ctx.answerCbQuery().catch(() => {});
     const s = store.getSettings();
-    return renderScreen(ctx, { text: `❓ Bantuan <b>${config.WATERMARK}</b>: ${s.SUPPORT_CONTACT}`, backTo: 'u:home' });
+    return renderScreen(ctx, { photo: thumb, text: `❓ Bantuan <b>${config.WATERMARK}</b>: ${s.SUPPORT_CONTACT}`, backTo: 'u:home' });
   });
 
   bot.action(/^qris_check:(.+)$/, async (ctx) => {
     const orderId = ctx.match[1];
-    const tx = store.getTransaction(orderId);
-    if (!tx || tx.userId !== String(ctx.from.id)) return ctx.answerCbQuery('Tidak ditemukan.', { show_alert: true });
-    const r = await getTransactionStatus({ serverKey: config.MIDTRANS.SERVER_KEY, isSandbox: config.MIDTRANS.IS_SANDBOX, orderId });
-    return ctx.answerCbQuery(`Status: ${r.data?.transaction_status || tx.status}`, { show_alert: true });
+    if (inFlightOrders.has(orderId)) return ctx.answerCbQuery('Sedang diproses...', { show_alert: false });
+    inFlightOrders.add(orderId);
+    try {
+      const tx = store.getTransaction(orderId);
+      if (!tx || tx.userId !== String(ctx.from.id)) return ctx.answerCbQuery('Tidak ditemukan.', { show_alert: true });
+      const r = await getTransactionStatus({ serverKey: config.MIDTRANS.SERVER_KEY, isSandbox: config.MIDTRANS.IS_SANDBOX, orderId });
+      return ctx.answerCbQuery(`Status: ${r.data?.transaction_status || tx.status}`, { show_alert: true });
+    } finally {
+      inFlightOrders.delete(orderId);
+    }
   });
 
   bot.action(/^qris_cancel:(.+)$/, async (ctx) => {
     const orderId = ctx.match[1];
-    const tx = store.getTransaction(orderId);
-    if (!tx || tx.userId !== String(ctx.from.id)) return ctx.answerCbQuery('Tidak ditemukan.', { show_alert: true });
-    if (tx.status !== 'pending') return ctx.answerCbQuery(`Status: ${tx.status}`, { show_alert: true });
-    const r = await cancelTransaction({ serverKey: config.MIDTRANS.SERVER_KEY, isSandbox: config.MIDTRANS.IS_SANDBOX, orderId });
-    if (r.status === 412) return ctx.answerCbQuery('Cek status dulu di Midtrans.', { show_alert: true });
-    const changed = await store.transitionStatusIf(orderId, 'pending', 'cancelled', { cancelledAt: new Date().toISOString() });
-    if (!changed) return ctx.answerCbQuery('Status sudah berubah.', { show_alert: true });
-    await ctx.answerCbQuery('Dibatalkan.').catch(() => {});
-    const txt = `❌ <b>QRIS DIBATALKAN</b> • <i>${config.WATERMARK}</i>\nOrder: <code>${orderId}</code>`;
-    return ctx.editMessageCaption(txt, { parse_mode: 'HTML' }).catch(() => ctx.editMessageText(txt, { parse_mode: 'HTML' }).catch(() => {}));
+    if (inFlightOrders.has(orderId)) return ctx.answerCbQuery('Sedang diproses...', { show_alert: false });
+    inFlightOrders.add(orderId);
+    try {
+      const tx = store.getTransaction(orderId);
+      if (!tx || tx.userId !== String(ctx.from.id)) return ctx.answerCbQuery('Tidak ditemukan.', { show_alert: true });
+      if (tx.status !== 'pending') return ctx.answerCbQuery(`Status: ${tx.status}`, { show_alert: true });
+      const r = await cancelTransaction({ serverKey: config.MIDTRANS.SERVER_KEY, isSandbox: config.MIDTRANS.IS_SANDBOX, orderId });
+      if (r.status === 412) return ctx.answerCbQuery('Cek status dulu di Midtrans.', { show_alert: true });
+      const changed = await store.transitionStatusIf(orderId, 'pending', 'cancelled', { cancelledAt: new Date().toISOString() });
+      if (!changed) return ctx.answerCbQuery('Status sudah berubah.', { show_alert: true });
+      await ctx.answerCbQuery('Dibatalkan.').catch(() => {});
+      const txt = `❌ <b>QRIS DIBATALKAN</b> • <i>${config.WATERMARK}</i>\nOrder: <code>${orderId}</code>`;
+      return ctx.editMessageCaption(txt, { parse_mode: 'HTML' }).catch(() => ctx.editMessageText(txt, { parse_mode: 'HTML' }).catch(() => {}));
+    } finally {
+      inFlightOrders.delete(orderId);
+    }
   });
 
   bot.on('text', async (ctx, next) => {
