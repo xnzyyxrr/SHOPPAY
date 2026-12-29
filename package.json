@@ -1,6 +1,6 @@
 {
   "name": "shoppay-bot",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "SHOPPAY Telegram Bot - Ledger, QRIS Midtrans, API Developer, RBAC User/Owner",
   "main": "index.js",
   "scripts": {
