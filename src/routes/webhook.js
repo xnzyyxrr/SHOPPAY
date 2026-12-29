@@ -17,10 +17,7 @@ function registerRoutes(app, { bot, store, config, notifier, qrisExpiry }) {
     const orderId = payload.order_id;
     const txStatus = payload.transaction_status;
     const fraudStatus = payload.fraud_status;
-
-    if (!verifySignature(payload, config.MIDTRANS.SERVER_KEY)) {
-      return res.status(403).json({ ok: false, message: 'Invalid signature' });
-    }
+    if (!verifySignature(payload, config.MIDTRANS.SERVER_KEY)) return res.status(403).json({ ok: false, message: 'Invalid signature' });
 
     const tx = await store.getTransaction(orderId);
     if (!tx) return res.status(200).json({ ok: true, message: 'Ignored' });
@@ -33,7 +30,6 @@ function registerRoutes(app, { bot, store, config, notifier, qrisExpiry }) {
         await store.creditBalance(tx.userId, tx.netAmount, { orderId, type: tx.source === 'api' ? 'api_qris' : 'topup_qris', note: `QRIS ${orderId}` });
         const u = store.getUser(tx.userId);
         notifier?.notifyPaymentSuccess({ orderId, displayName: u?.firstName || u?.username || 'Pengguna', amount: tx.amount, netAmount: tx.netAmount, source: tx.source || 'bot' });
-        await bot.telegram.sendChatAction(tx.userId, 'typing').catch(() => {});
         await bot.telegram.sendMessage(tx.userId, `✅ <b>PEMBAYARAN BERHASIL</b> • <i>${config.WATERMARK}</i>\nOrder: <code>${orderId}</code>\nMasuk: <b>Rp${Number(tx.netAmount).toLocaleString('id-ID')}</b>`, { parse_mode: 'HTML' }).catch(() => {});
         await forwardToUserWebhook(u, { event: 'payment.settled', orderId, amount: tx.amount, netAmount: tx.netAmount });
         return res.status(200).json({ ok: true });
@@ -73,9 +69,8 @@ function registerRoutes(app, { bot, store, config, notifier, qrisExpiry }) {
     if (!r.ok) return res.status(502).json({ ok: false, message: 'Midtrans error', detail: r.data });
 
     const qrAction = (r.data.actions || []).find((a) => a.name === 'generate-qr-code');
-    const nowIso = new Date().toISOString();
     const expiresAt = Date.now() + 5 * 60 * 1000;
-    await store.createTransaction({ orderId, userId: user.id, source: 'api', amount, fee, netAmount, status: 'pending', qrUrl: qrAction?.url || null, createdAt: nowIso, expiresAt });
+    await store.createTransaction({ orderId, userId: user.id, source: 'api', amount, fee, netAmount, status: 'pending', qrUrl: qrAction?.url || null, createdAt: new Date().toISOString(), expiresAt });
     return res.json({ ok: true, orderId, amount, fee, netAmount, expiresAt, qrUrl: qrAction?.url || null });
   });
 }
