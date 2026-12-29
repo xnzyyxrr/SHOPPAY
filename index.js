@@ -24,19 +24,17 @@ const deps = { bot, store, config: CONFIG, notifier, qrisExpiry };
 registerRoutes(app, deps);
 registerOnboarding(bot, deps);
 
+bot.action(/^reg:/, guardUser(store, CONFIG));
 bot.action(/^u:/, guardUser(store, CONFIG));
 bot.action(/^qris_/, guardUser(store, CONFIG));
-bot.action(/^wd_(method|custom|amt|submit):/, guardUser(store, CONFIG));
+bot.action(/^wd_(method|custom|amt|final):/, guardUser(store, CONFIG));
 
 registerUserFeatures(bot, deps);
 registerOwnerPanel(bot, deps);
 
-bot.catch((err, ctx) => {
-  console.error(`[${CONFIG.WATERMARK}][BOT_ERR] update=${ctx.updateType}`, err?.message || err);
-});
+bot.catch((err, ctx) => console.error(`[${CONFIG.WATERMARK}][BOT_ERR] update=${ctx.updateType}`, err?.message || err));
 
 app.listen(CONFIG.PORT, () => console.log(`[${CONFIG.WATERMARK}] HTTP listening on :${CONFIG.PORT}`));
-
 bot.launch().then(async () => {
   await notifier.initBotProfile();
   await qrisExpiry.resumePending();
