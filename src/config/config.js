@@ -8,6 +8,7 @@ const CONFIG = {
   PORT: 3000,
   BASE_URL: '',
   THUMBNAIL_URL: 'https://files.catbox.moe/yrsh32.png',
+  SALURAN_URL: 'https://t.me/channel_shoppay',
 
   DEFAULTS: {
     MAINTENANCE: false,
