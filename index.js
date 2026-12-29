@@ -24,6 +24,7 @@ registerOnboarding(bot, deps);
 
 bot.action(/^u:/, guardUser(store, CONFIG));
 bot.action(/^qris_/, guardUser(store, CONFIG));
+bot.action(/^wd_(method|custom|amt|submit):/, guardUser(store, CONFIG));
 
 registerUserFeatures(bot, deps);
 registerOwnerPanel(bot, deps);
