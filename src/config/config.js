@@ -7,14 +7,12 @@ const CONFIG = {
 
   PORT: 3000,
   BASE_URL: '',
-
-  // Thumbnail utama dari URL konfig (dipakai di /start, menu, & notifikasi channel)
   THUMBNAIL_URL: 'https://i.imgur.com/8Km9t7W.png',
 
   DEFAULTS: {
     MAINTENANCE: false,
-    MIN_TOPUP: 5000,
-    MAX_TOPUP: 5000000,
+    MIN_TOPUP: 1000,
+    MAX_TOPUP: 0,
     MIN_WD: 10000,
     TOPUP_FEE_FLAT: 0,
     TOPUP_FEE_PERCENT: 0,
