@@ -11,18 +11,6 @@ function isVerified(user) {
   return Boolean(v.phone && v.location && typeof v.location.latitude === 'number' && typeof v.location.longitude === 'number');
 }
 
-async function resolveBotThumbnail(ctx, config, notifier) {
-  if (notifier?.botPhotoFileId) return notifier.botPhotoFileId;
-  if (config.FALLBACK_THUMBNAIL_URL) return config.FALLBACK_THUMBNAIL_URL;
-  try {
-    const me = await ctx.telegram.getMe();
-    const photos = await ctx.telegram.getUserProfilePhotos(me.id, 0, 1);
-    const sizes = photos?.photos?.[0];
-    if (sizes && sizes.length) return sizes[sizes.length - 1].file_id;
-  } catch {}
-  return null;
-}
-
 async function promptVerification(ctx, user, config) {
   const v = user.verification || {};
   if (!v.phone) {
@@ -31,7 +19,7 @@ async function promptVerification(ctx, user, config) {
   return ctx.reply(`<b>${config.WATERMARK} • VERIFIKASI (2/2)</b>\nKontak tersimpan. Wajib kirim <b>lokasi realtime</b> lewat tombol di bawah.`, { parse_mode: 'HTML', ...locationKeyboard() });
 }
 
-async function sendHomeCard(ctx, user, config, isEdit = false, notifier = null) {
+async function sendHomeCard(ctx, user, config, isEdit = false) {
   const owner = isOwnerId(ctx.from.id, config);
   const settings = ctx.state?.settings || { MIN_TOPUP: 5000 };
   const caption = [
@@ -42,11 +30,32 @@ async function sendHomeCard(ctx, user, config, isEdit = false, notifier = null) 
   ].join('\n');
 
   const kb = userMainMenu(owner, config.BRAND_NAME);
-  if (isEdit && ctx.callbackQuery) {
-    return ctx.editMessageCaption(caption, { parse_mode: 'HTML', ...kb }).catch(() => {});
+  const thumb = config.THUMBNAIL_URL || null;
+
+  if (isEdit && ctx.callbackQuery?.message) {
+    const msg = ctx.callbackQuery.message;
+    const hasPhoto = Boolean(msg.photo && msg.photo.length);
+    try {
+      if (hasPhoto && thumb) {
+        return await ctx.editMessageMedia(
+          { type: 'photo', media: thumb, caption, parse_mode: 'HTML' },
+          { reply_markup: kb.reply_markup }
+        );
+      }
+      if (hasPhoto) {
+        return await ctx.editMessageCaption(caption, { parse_mode: 'HTML', ...kb });
+      }
+      return await ctx.editMessageText(caption, { parse_mode: 'HTML', ...kb });
+    } catch (err) {
+      if ((err?.description || '').includes('message is not modified')) return;
+    }
   }
-  const thumb = await resolveBotThumbnail(ctx, config, notifier);
-  if (thumb) return ctx.replyWithPhoto(thumb, { caption, parse_mode: 'HTML', ...kb }).catch(() => ctx.reply(caption, { parse_mode: 'HTML', ...kb }));
+
+  if (thumb) {
+    return ctx.replyWithPhoto(thumb, { caption, parse_mode: 'HTML', ...kb }).catch(() =>
+      ctx.reply(caption, { parse_mode: 'HTML', ...kb })
+    );
+  }
   return ctx.reply(caption, { parse_mode: 'HTML', ...kb });
 }
 
@@ -62,7 +71,6 @@ function guardUser(store, config) {
     ctx.state.user = user;
     ctx.state.isOwner = owner;
 
-    // Owner selalu lolos tanpa registrasi, maintenance, maupun freeze
     if (owner) return next();
 
     if (settings.MAINTENANCE) {
@@ -90,7 +98,7 @@ function registerOnboarding(bot, { store, config, notifier }) {
     if (!owner && !isVerified(user)) {
       return withChatAction(ctx, 'typing', () => promptVerification(ctx, user, config));
     }
-    return withChatAction(ctx, 'upload_photo', () => sendHomeCard(ctx, user, config, false, notifier));
+    return withChatAction(ctx, 'upload_photo', () => sendHomeCard(ctx, user, config, false));
   });
 
   bot.on('contact', async (ctx) => {
@@ -117,7 +125,7 @@ function registerOnboarding(bot, { store, config, notifier }) {
 
     notifier?.notifyRegisterSuccess({ userId: uid, displayName: ctx.from.first_name || ctx.from.username || 'Pengguna', phone: updated.verification?.phone });
     await ctx.reply('✅ Registrasi selesai.', Markup.removeKeyboard());
-    return withChatAction(ctx, 'upload_photo', () => sendHomeCard(ctx, updated, config, false, notifier));
+    return withChatAction(ctx, 'upload_photo', () => sendHomeCard(ctx, updated, config, false));
   });
 
   bot.on('edited_message', async (ctx) => {
