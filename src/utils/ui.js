@@ -1,5 +1,3 @@
-const { Input } = require('telegraf');
-
 async function withChatAction(ctx, action, taskFn, intervalMs = 4000) {
   const sendAction = () => ctx.sendChatAction(action).catch(() => {});
   await sendAction();
@@ -34,23 +32,28 @@ async function renderScreen(ctx, {
     const hasPhoto = Boolean(msg.photo && msg.photo.length);
     try {
       if (photo && hasPhoto) {
-        const media = typeof photo === 'string'
-          ? { type: 'photo', media: photo, caption: text, parse_mode: parseMode }
-          : { type: 'photo', media: Input.fromBuffer(photo), caption: text, parse_mode: parseMode };
-        return await ctx.editMessageMedia(media, { reply_markup: replyMarkup });
+        return await ctx.editMessageMedia(
+          { type: 'photo', media: photo, caption: text, parse_mode: parseMode },
+          { reply_markup: replyMarkup }
+        );
       }
       if (hasPhoto) {
         return await ctx.editMessageCaption(text, { parse_mode: parseMode, reply_markup: replyMarkup });
       }
-      return await ctx.editMessageText(text, { parse_mode: parseMode, reply_markup: replyMarkup, disable_web_page_preview: true });
+      return await ctx.editMessageText(text, {
+        parse_mode: parseMode,
+        reply_markup: replyMarkup,
+        disable_web_page_preview: true
+      });
     } catch (err) {
       if ((err?.description || '').includes('message is not modified')) return;
     }
   }
 
   if (photo) {
-    const media = typeof photo === 'string' ? photo : Input.fromBuffer(photo);
-    return ctx.replyWithPhoto(media, { caption: text, parse_mode: parseMode, reply_markup: replyMarkup });
+    return ctx.replyWithPhoto(photo, { caption: text, parse_mode: parseMode, reply_markup: replyMarkup }).catch(() =>
+      ctx.reply(text, { parse_mode: parseMode, reply_markup: replyMarkup, disable_web_page_preview: true })
+    );
   }
   return ctx.reply(text, { parse_mode: parseMode, reply_markup: replyMarkup, disable_web_page_preview: true });
 }
