@@ -35,17 +35,9 @@ class QrisExpiryManager {
 
     const tick = async () => {
       const current = this.store.getTransaction(tx.orderId);
-      if (!current || current.status !== 'pending') {
-        this.clear(tx.orderId);
-        return;
-      }
-
+      if (!current || current.status !== 'pending') { this.clear(tx.orderId); return; }
       const leftMs = expiresAt - Date.now();
-      if (leftMs <= 0) {
-        this.clear(tx.orderId);
-        await this.expireOrder(current);
-        return;
-      }
+      if (leftMs <= 0) { this.clear(tx.orderId); await this.expireOrder(current); return; }
 
       if (meta?.chatId && meta?.messageId) {
         const caption = this.buildCaption(current, leftMs);
@@ -56,15 +48,9 @@ class QrisExpiryManager {
           ]
         };
         if (meta.hasPhoto) {
-          await this.bot.telegram.editMessageCaption(meta.chatId, meta.messageId, undefined, caption, {
-            parse_mode: 'HTML',
-            reply_markup: kb
-          }).catch(() => {});
+          await this.bot.telegram.editMessageCaption(meta.chatId, meta.messageId, undefined, caption, { parse_mode: 'HTML', reply_markup: kb }).catch(() => {});
         } else {
-          await this.bot.telegram.editMessageText(meta.chatId, meta.messageId, undefined, caption, {
-            parse_mode: 'HTML',
-            reply_markup: kb
-          }).catch(() => {});
+          await this.bot.telegram.editMessageText(meta.chatId, meta.messageId, undefined, caption, { parse_mode: 'HTML', reply_markup: kb }).catch(() => {});
         }
       }
     };
@@ -73,51 +59,33 @@ class QrisExpiryManager {
     if (typeof timer.unref === 'function') timer.unref();
     this.timers.set(tx.orderId, timer);
 
-    const delayToExpire = Math.max(0, expiresAt - Date.now());
-    const finalTimer = setTimeout(() => tick(), delayToExpire + 250);
+    const finalTimer = setTimeout(() => tick(), Math.max(0, expiresAt - Date.now()) + 250);
     if (typeof finalTimer.unref === 'function') finalTimer.unref();
     this.timers.set(`${tx.orderId}:final`, finalTimer);
   }
 
   async expireOrder(tx) {
-    const statusRes = await getTransactionStatus({
-      serverKey: this.config.MIDTRANS.SERVER_KEY,
-      isSandbox: this.config.MIDTRANS.IS_SANDBOX,
-      orderId: tx.orderId
-    }).catch(() => null);
-
+    const statusRes = await getTransactionStatus({ serverKey: this.config.MIDTRANS.SERVER_KEY, isSandbox: this.config.MIDTRANS.IS_SANDBOX, orderId: tx.orderId }).catch(() => null);
     const mtStatus = statusRes?.data?.transaction_status;
-    if (mtStatus === 'settlement' || (mtStatus === 'capture' && statusRes?.data?.fraud_status === 'accept')) {
-      return;
-    }
+    if (mtStatus === 'settlement' || (mtStatus === 'capture' && statusRes?.data?.fraud_status === 'accept')) return;
 
-    await cancelTransaction({
-      serverKey: this.config.MIDTRANS.SERVER_KEY,
-      isSandbox: this.config.MIDTRANS.IS_SANDBOX,
-      orderId: tx.orderId
-    }).catch(() => {});
-
-    const changed = await this.store.transitionStatusIf(tx.orderId, 'pending', 'expired', {
-      expiredAt: new Date().toISOString()
-    });
+    await cancelTransaction({ serverKey: this.config.MIDTRANS.SERVER_KEY, isSandbox: this.config.MIDTRANS.IS_SANDBOX, orderId: tx.orderId }).catch(() => {});
+    const changed = await this.store.transitionStatusIf(tx.orderId, 'pending', 'expired', { expiredAt: new Date().toISOString() });
     if (!changed) return;
 
-    const meta = tx.messageMeta;
     const doneText = `⌛ <b>QRIS KEDALUWARSA (5 MENIT)</b> • <i>${this.config.WATERMARK}</i>\nOrder: <code>${tx.orderId}</code>`;
+    const meta = tx.messageMeta;
     if (meta?.chatId && meta?.messageId) {
-      if (meta.hasPhoto) {
-        await this.bot.telegram.editMessageCaption(meta.chatId, meta.messageId, undefined, doneText, { parse_mode: 'HTML' }).catch(() => {});
-      } else {
-        await this.bot.telegram.editMessageText(meta.chatId, meta.messageId, undefined, doneText, { parse_mode: 'HTML' }).catch(() => {});
-      }
+      if (meta.hasPhoto) await this.bot.telegram.editMessageCaption(meta.chatId, meta.messageId, undefined, doneText, { parse_mode: 'HTML' }).catch(() => {});
+      else await this.bot.telegram.editMessageText(meta.chatId, meta.messageId, undefined, doneText, { parse_mode: 'HTML' }).catch(() => {});
     }
     await this.bot.telegram.sendMessage(tx.userId, doneText, { parse_mode: 'HTML' }).catch(() => {});
   }
 
   clear(orderId) {
     const t1 = this.timers.get(orderId);
-    if (t1) clearInterval(t1);
     const t2 = this.timers.get(`${orderId}:final`);
+    if (t1) clearInterval(t1);
     if (t2) clearTimeout(t2);
     this.timers.delete(orderId);
     this.timers.delete(`${orderId}:final`);
@@ -127,11 +95,8 @@ class QrisExpiryManager {
     const pending = this.store.listTransactions().filter((t) => t.status === 'pending');
     for (const tx of pending) {
       const expiresAt = tx.expiresAt || (Date.parse(tx.createdAt || new Date().toISOString()) + this.durationMs);
-      if (expiresAt <= Date.now()) {
-        await this.expireOrder(tx);
-      } else {
-        this.schedule({ ...tx, expiresAt });
-      }
+      if (expiresAt <= Date.now()) await this.expireOrder(tx);
+      else this.schedule({ ...tx, expiresAt });
     }
   }
 }
