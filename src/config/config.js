@@ -7,13 +7,13 @@ const CONFIG = {
 
   PORT: 3000,
   BASE_URL: '',
-  THUMBNAIL_URL: 'https://i.imgur.com/8Km9t7W.png',
+  THUMBNAIL_URL: 'https://files.catbox.moe/yrsh32.png',
 
   DEFAULTS: {
     MAINTENANCE: false,
-    MIN_TOPUP: 1000,
-    MAX_TOPUP: 0,
-    MIN_WD: 10000,
+    MIN_TOPUP: 5000,
+    MAX_TOPUP: 5000000,
+    MIN_WD: 0,
     TOPUP_FEE_FLAT: 0,
     TOPUP_FEE_PERCENT: 0,
     WD_FEE_FLAT: 2500,
