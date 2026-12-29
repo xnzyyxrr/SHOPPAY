@@ -14,20 +14,11 @@ const WD_METHODS = [
 
 function regStartKeyboard() {
   return Markup.inlineKeyboard([
-    [
-      Markup.button.callback('✅ REGISTRASI', 'reg:start'),
-      Markup.button.callback('❌ Batalkan REGISTRASI', 'reg:cancel')
-    ]
+    [Markup.button.callback('✅ REGISTRASI', 'reg:start'), Markup.button.callback('❌ Batalkan REGISTRASI', 'reg:cancel')]
   ]);
 }
-
-function contactKeyboard() {
-  return Markup.keyboard([[Markup.button.contactRequest('📱 Kirim Kontak')]]).oneTime().resize();
-}
-
-function locationKeyboard() {
-  return Markup.keyboard([[Markup.button.locationRequest('📍 Kirim Lokasi')]]).oneTime().resize();
-}
+function contactKeyboard() { return Markup.keyboard([[Markup.button.contactRequest('📱 Kirim Kontak')]]).oneTime().resize(); }
+function locationKeyboard() { return Markup.keyboard([[Markup.button.locationRequest('📍 Kirim Lokasi')]]).oneTime().resize(); }
 
 function userMainMenu(isOwner) {
   const rows = [
@@ -38,6 +29,13 @@ function userMainMenu(isOwner) {
   ];
   if (isOwner) rows.push([Markup.button.callback('👑 Panel Owner', 'o:dash')]);
   return Markup.inlineKeyboard(rows);
+}
+
+function historyMenuKeyboard() {
+  return Markup.inlineKeyboard([
+    [Markup.button.callback('Transaksi Gagal', 'u:failed_tx')],
+    [Markup.button.callback('Back', 'u:home')]
+  ]);
 }
 
 function apiMenuKeyboard() {
@@ -51,11 +49,7 @@ function apiMenuKeyboard() {
 function wdMethodKeyboard() {
   const rows = [];
   for (let i = 0; i < WD_METHODS.length; i += 2) {
-    rows.push(
-      WD_METHODS.slice(i, i + 2).map((m) =>
-        Markup.button.callback(m.label, `wd_method:${m.code}`)
-      )
-    );
+    rows.push(WD_METHODS.slice(i, i + 2).map((m) => Markup.button.callback(m.label, `wd_method:${m.code}`)));
   }
   rows.push([Markup.button.callback('Back', 'u:home')]);
   return Markup.inlineKeyboard(rows);
@@ -63,29 +57,15 @@ function wdMethodKeyboard() {
 
 function wdAmountKeyboard(methodCode) {
   return Markup.inlineKeyboard([
-    [
-      Markup.button.callback('Rp10.000', `wd_amt:${methodCode}:10000`),
-      Markup.button.callback('Rp25.000', `wd_amt:${methodCode}:25000`)
-    ],
-    [
-      Markup.button.callback('Rp30.000', `wd_amt:${methodCode}:30000`),
-      Markup.button.callback('Rp50.000', `wd_amt:${methodCode}:50000`)
-    ],
-    [
-      Markup.button.callback('Rp100.000', `wd_amt:${methodCode}:100000`),
-      Markup.button.callback('KetikNominal', `wd_custom:${methodCode}`)
-    ],
+    [Markup.button.callback('Rp10.000', `wd_amt:${methodCode}:10000`), Markup.button.callback('Rp25.000', `wd_amt:${methodCode}:25000`)],
+    [Markup.button.callback('Rp30.000', `wd_amt:${methodCode}:30000`), Markup.button.callback('Rp50.000', `wd_amt:${methodCode}:50000`)],
+    [Markup.button.callback('Rp100.000', `wd_amt:${methodCode}:100000`), Markup.button.callback('KetikNominal', `wd_custom:${methodCode}`)],
     [Markup.button.callback('Back', 'u:wd')]
   ]);
 }
 
 function wdConfirmKeyboard() {
-  return Markup.inlineKeyboard([
-    [
-      Markup.button.callback('Withdraw', 'wd_final:ok'),
-      Markup.button.callback('Batalkan', 'wd_final:no')
-    ]
-  ]);
+  return Markup.inlineKeyboard([[Markup.button.callback('Withdraw', 'wd_final:ok'), Markup.button.callback('Batalkan', 'wd_final:no')]]);
 }
 
 function qrisActionKeyboard(orderId) {
@@ -97,23 +77,19 @@ function qrisActionKeyboard(orderId) {
 
 function ownerMenu() {
   return Markup.inlineKeyboard([
-    [Markup.button.callback('📊 Stats', 'o:dash'), Markup.button.callback('💸 Antrean WD', 'o:wd')],
-    [Markup.button.callback('⚠️ Needs Review', 'o:review'), Markup.button.callback('👥 Users', 'o:users')],
-    [Markup.button.callback('⚙️ Fee & Limit', 'o:cfg'), Markup.button.callback('🛠️ Maintenance', 'o:maint')],
+    [Markup.button.callback('STATS', 'o:dash'), Markup.button.callback('ANTRIAN WITHDRAW', 'o:wd')],
+    [Markup.button.callback('CEK TRANSAKSI GAGAL', 'o:review')],
+    [Markup.button.callback('CEK USERS', 'o:users')],
+    [Markup.button.callback('SET FEE/LIMIT', 'o:cfg')],
+    [Markup.button.callback('MAINTENANCE', 'o:maint')],
+    [Markup.button.callback('BROADCAST', 'o:broadcast')],
     [Markup.button.callback('🏠 Menu User', 'u:home')]
   ]);
 }
 
 module.exports = {
-  WD_METHODS,
-  regStartKeyboard,
-  contactKeyboard,
-  locationKeyboard,
-  userMainMenu,
-  apiMenuKeyboard,
-  wdMethodKeyboard,
-  wdAmountKeyboard,
-  wdConfirmKeyboard,
-  qrisActionKeyboard,
-  ownerMenu
+  WD_METHODS, regStartKeyboard, contactKeyboard, locationKeyboard,
+  userMainMenu, historyMenuKeyboard, apiMenuKeyboard,
+  wdMethodKeyboard, wdAmountKeyboard, wdConfirmKeyboard,
+  qrisActionKeyboard, ownerMenu
 };
