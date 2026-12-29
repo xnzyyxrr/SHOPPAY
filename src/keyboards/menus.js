@@ -1,5 +1,14 @@
 const { Markup } = require('telegraf');
 
+const WD_METHODS = [
+  { code: 'DANA', label: 'DANA' },
+  { code: 'GOPAY', label: 'GoPay' },
+  { code: 'OVO', label: 'OVO' },
+  { code: 'SHOPEEPAY', label: 'ShopeePay' },
+  { code: 'BCA', label: 'BCA' },
+  { code: 'SEABANK', label: 'SeaBank' }
+];
+
 function contactKeyboard() {
   return Markup.keyboard([[Markup.button.contactRequest('📱 Kirim Kontak Asli (Wajib 1/2)')]]).oneTime().resize();
 }
@@ -19,6 +28,41 @@ function userMainMenu(isOwner, brand = 'SHOPPAY') {
   return Markup.inlineKeyboard(rows);
 }
 
+function wdMethodKeyboard() {
+  const rows = [];
+  for (let i = 0; i < WD_METHODS.length; i += 2) {
+    rows.push(
+      WD_METHODS.slice(i, i + 2).map((m) =>
+        Markup.button.callback(m.label, `wd_method:${m.code}`)
+      )
+    );
+  }
+  rows.push([Markup.button.callback('⬅️ Back', 'u:home')]);
+  return Markup.inlineKeyboard(rows);
+}
+
+function wdAmountKeyboard(methodCode) {
+  return Markup.inlineKeyboard([
+    [
+      Markup.button.callback('Rp25.000', `wd_amt:${methodCode}:25000`),
+      Markup.button.callback('Rp50.000', `wd_amt:${methodCode}:50000`)
+    ],
+    [
+      Markup.button.callback('Rp100.000', `wd_amt:${methodCode}:100000`),
+      Markup.button.callback('Rp250.000', `wd_amt:${methodCode}:250000`)
+    ],
+    [Markup.button.callback('✍️ Input Harga Manual', `wd_custom:${methodCode}`)],
+    [Markup.button.callback('⬅️ Ganti Metode', 'u:wd')]
+  ]);
+}
+
+function wdConfirmKeyboard(methodCode, amount) {
+  return Markup.inlineKeyboard([
+    [Markup.button.callback('✅ Ajukan Penarikan', `wd_submit:${methodCode}:${amount}`)],
+    [Markup.button.callback('⬅️ Ganti Nominal', `wd_method:${methodCode}`)]
+  ]);
+}
+
 function qrisActionKeyboard(orderId) {
   return Markup.inlineKeyboard([
     [Markup.button.callback('🔄 Cek Status', `qris_check:${orderId}`)],
@@ -35,4 +79,14 @@ function ownerMenu() {
   ]);
 }
 
-module.exports = { contactKeyboard, locationKeyboard, userMainMenu, qrisActionKeyboard, ownerMenu };
+module.exports = {
+  WD_METHODS,
+  contactKeyboard,
+  locationKeyboard,
+  userMainMenu,
+  wdMethodKeyboard,
+  wdAmountKeyboard,
+  wdConfirmKeyboard,
+  qrisActionKeyboard,
+  ownerMenu
+};
