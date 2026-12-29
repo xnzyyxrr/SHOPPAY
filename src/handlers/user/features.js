@@ -1,7 +1,13 @@
 const crypto = require('crypto');
 const { Markup } = require('telegraf');
 const { chargeQris, getTransactionStatus, cancelTransaction } = require('../../services/midtrans');
-const { qrisActionKeyboard } = require('../../keyboards/menus');
+const {
+  WD_METHODS,
+  qrisActionKeyboard,
+  wdMethodKeyboard,
+  wdAmountKeyboard,
+  wdConfirmKeyboard
+} = require('../../keyboards/menus');
 const { renderScreen, withChatAction, NavHistory } = require('../../utils/ui');
 const { sendHomeCard } = require('./onboarding');
 
@@ -19,8 +25,8 @@ async function sendQrisInvoiceCard(ctx, { config, orderId, amount, fee, netAmoun
 }
 
 function registerUserFeatures(bot, { store, config }) {
-  const pendingInput = new Map(); // isolasi input per userId
-  const inFlightOrders = new Set(); // cegah klik ganda cek/batal bersamaan
+  const pendingInput = new Map();
+  const inFlightOrders = new Set();
   const nav = new NavHistory(10);
   const thumb = config.THUMBNAIL_URL || null;
 
@@ -111,11 +117,102 @@ function registerUserFeatures(bot, { store, config }) {
     return sendQrisInvoiceCard(ctx, { config, orderId, amount, fee, netAmount, qrUrl });
   });
 
+  // ===== WITHDRAW INTERAKTIF =====
   bot.action('u:wd', async (ctx) => {
     await ctx.answerCbQuery().catch(() => {});
+    const uid = String(ctx.from.id);
+    pendingInput.delete(uid);
+    const u = store.getUser(uid);
     const s = store.getSettings();
-    pendingInput.set(String(ctx.from.id), { mode: 'wd' });
-    return withChatAction(ctx, 'typing', () => ctx.reply(`💸 Format WD: <code>TUJUAN|NOMINAL</code>\nMin WD: Rp${Number(s.MIN_WD).toLocaleString('id-ID')}`, { parse_mode: 'HTML' }));
+
+    const text = [
+      `<b>💸 DETAIL PENARIKAN • ${config.WATERMARK}</b>`,
+      `Saldo Aktif: <b>Rp${Number(u.balance || 0).toLocaleString('id-ID')}</b>`,
+      `Saldo Tertahan: <b>Rp${Number(u.lockedBalance || 0).toLocaleString('id-ID')}</b>`,
+      `Min WD: <b>Rp${Number(s.MIN_WD).toLocaleString('id-ID')}</b> • Fee: <b>Rp${Number(s.WD_FEE_FLAT).toLocaleString('id-ID')}</b>`,
+      `Pilih bank / e-wallet di bawah:`
+    ].join('\n');
+
+    const kb = wdMethodKeyboard();
+    return renderScreen(ctx, { photo: thumb, text, keyboardRows: kb.reply_markup.inline_keyboard });
+  });
+
+  bot.action(/^wd_method:([A-Z0-9]+)$/, async (ctx) => {
+    await ctx.answerCbQuery().catch(() => {});
+    const methodCode = ctx.match[1];
+    const method = WD_METHODS.find((m) => m.code === methodCode);
+    if (!method) return;
+
+    const uid = String(ctx.from.id);
+    pendingInput.set(uid, { mode: 'wd_dest', method: method.code });
+    const s = store.getSettings();
+
+    const text = [
+      `<b>💸 PENARIKAN ${method.label} • ${config.WATERMARK}</b>`,
+      `Fee: <b>Rp${Number(s.WD_FEE_FLAT).toLocaleString('id-ID')}</b> • Min: <b>Rp${Number(s.MIN_WD).toLocaleString('id-ID')}</b>`,
+      `Pilih nominal cepat atau klik <b>Input Harga Manual</b>.`
+    ].join('\n');
+
+    const kb = wdAmountKeyboard(method.code);
+    return renderScreen(ctx, { photo: thumb, text, keyboardRows: kb.reply_markup.inline_keyboard });
+  });
+
+  bot.action(/^wd_custom:([A-Z0-9]+)$/, async (ctx) => {
+    await ctx.answerCbQuery().catch(() => {});
+    const methodCode = ctx.match[1];
+    const uid = String(ctx.from.id);
+    pendingInput.set(uid, { mode: 'wd_amount', method: methodCode });
+    return withChatAction(ctx, 'typing', () =>
+      ctx.reply(`✍️ Ketik nominal penarikan untuk <b>${methodCode}</b> (contoh: <code>75000</code>):`, { parse_mode: 'HTML' })
+    );
+  });
+
+  bot.action(/^wd_amt:([A-Z0-9]+):(\d+)$/, async (ctx) => {
+    await ctx.answerCbQuery().catch(() => {});
+    const methodCode = ctx.match[1];
+    const amount = Number(ctx.match[2]);
+    const uid = String(ctx.from.id);
+    const prev = pendingInput.get(uid);
+    pendingInput.set(uid, { mode: 'wd_dest', method: methodCode, amount, dest: prev?.dest || '' });
+
+    const s = store.getSettings();
+    const total = amount + Number(s.WD_FEE_FLAT || 0);
+    const text = [
+      `<b>💸 KONFIRMASI NOMINAL • ${config.WATERMARK}</b>`,
+      `Metode: <b>${methodCode}</b>`,
+      `Nominal: <b>Rp${amount.toLocaleString('id-ID')}</b>`,
+      `Fee: Rp${Number(s.WD_FEE_FLAT).toLocaleString('id-ID')} • Total Potong: <b>Rp${total.toLocaleString('id-ID')}</b>`,
+      `Kirim <b>nomor rekening / e-wallet</b> sekarang, atau klik Ajukan jika sudah tersimpan.`
+    ].join('\n');
+
+    const kb = wdConfirmKeyboard(methodCode, amount);
+    return renderScreen(ctx, { photo: thumb, text, keyboardRows: kb.reply_markup.inline_keyboard });
+  });
+
+  bot.action(/^wd_submit:([A-Z0-9]+):(\d+)$/, async (ctx) => {
+    await ctx.answerCbQuery().catch(() => {});
+    const methodCode = ctx.match[1];
+    const amount = Number(ctx.match[2]);
+    const uid = String(ctx.from.id);
+    const draft = pendingInput.get(uid);
+    const destNum = (draft?.dest || '').trim();
+
+    if (!destNum) {
+      pendingInput.set(uid, { mode: 'wd_dest', method: methodCode, amount });
+      return ctx.reply(`📲 Kirim dulu nomor tujuan <b>${methodCode}</b> (contoh: <code>081234567890</code>).`, { parse_mode: 'HTML' });
+    }
+
+    const s = store.getSettings();
+    const res = await store.createWithdrawal(uid, amount, s.WD_FEE_FLAT, `${methodCode} ${destNum}`);
+    pendingInput.delete(uid);
+    if (res.error) return ctx.reply(`❌ ${res.error}`);
+
+    for (const oid of config.OWNER_IDS || []) {
+      await bot.telegram
+        .sendMessage(oid, `💸 WD <code>${res.wd.wdId}</code> dari <code>${uid}</code>: Rp${amount.toLocaleString('id-ID')} → ${methodCode} ${destNum}`, { parse_mode: 'HTML' })
+        .catch(() => {});
+    }
+    return ctx.reply(`✅ WD <code>${res.wd.wdId}</code> diajukan (${methodCode} ${destNum}).`, { parse_mode: 'HTML' });
   });
 
   bot.action('u:api', async (ctx) => {
@@ -224,16 +321,30 @@ function registerUserFeatures(bot, { store, config }) {
       return sendQrisInvoiceCard(ctx, { config, orderId, amount, fee, netAmount, qrUrl });
     }
 
-    if (state.mode === 'wd') {
-      const [dest, rawAmt] = text.split('|').map((x) => (x || '').trim());
-      const amount = Number((rawAmt || '').replace(/[^\d]/g, ''));
-      if (!dest || !amount || amount < s.MIN_WD) return ctx.reply('Format/nominal WD salah.');
-      const res = await store.createWithdrawal(uid, amount, s.WD_FEE_FLAT, dest);
-      if (res.error) return ctx.reply(`❌ ${res.error}`);
-      for (const oid of config.OWNER_IDS || []) {
-        await bot.telegram.sendMessage(oid, `💸 WD <code>${res.wd.wdId}</code> dari <code>${uid}</code>: Rp${amount.toLocaleString('id-ID')} → ${dest}`, { parse_mode: 'HTML' }).catch(() => {});
+    if (state.mode === 'wd_amount') {
+      const amount = Number(text.replace(/[^\d]/g, ''));
+      if (!amount || amount < s.MIN_WD) {
+        return ctx.reply(`Nominal minimal WD Rp${Number(s.MIN_WD).toLocaleString('id-ID')}.`);
       }
-      return ctx.reply(`✅ WD <code>${res.wd.wdId}</code> diajukan.`, { parse_mode: 'HTML' });
+      pendingInput.set(uid, { ...state, mode: 'wd_dest', amount });
+      return ctx.reply(
+        `📲 Nominal <b>Rp${amount.toLocaleString('id-ID')}</b> dicatat. Kirim nomor rekening / e-wallet <b>${state.method}</b>:`,
+        { parse_mode: 'HTML' }
+      );
+    }
+
+    if (state.mode === 'wd_dest') {
+      const destNum = text.replace(/\s+/g, ' ').trim();
+      if (destNum.length < 5) return ctx.reply('Nomor tujuan tidak valid.');
+      const amount = state.amount;
+      pendingInput.set(uid, { ...state, dest: destNum });
+      if (!amount) {
+        return ctx.reply(`✅ Tujuan <code>${state.method} ${destNum}</code> disimpan. Pilih nominal di menu WD.`, { parse_mode: 'HTML' });
+      }
+      return ctx.reply(
+        `💸 Siap diajukan: <b>${state.method} ${destNum}</b> • <b>Rp${amount.toLocaleString('id-ID')}</b>`,
+        { parse_mode: 'HTML', ...wdConfirmKeyboard(state.method, amount) }
+      );
     }
 
     if (state.mode === 'webhook') {
