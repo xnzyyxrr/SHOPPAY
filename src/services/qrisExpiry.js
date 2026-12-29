@@ -88,7 +88,7 @@ class QrisExpiryManager {
 
     const mtStatus = statusRes?.data?.transaction_status;
     if (mtStatus === 'settlement' || (mtStatus === 'capture' && statusRes?.data?.fraud_status === 'accept')) {
-      return; // Biarkan webhook/rekonsiliasi memproses pembayaran yang sudah masuk
+      return;
     }
 
     await cancelTransaction({
