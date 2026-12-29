@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const { Markup } = require('telegraf');
 const { chargeQris, getTransactionStatus, cancelTransaction } = require('../../services/midtrans');
+const { formatRemaining } = require('../../services/qrisExpiry');
 const {
   WD_METHODS,
   qrisActionKeyboard,
@@ -11,20 +12,32 @@ const {
 const { renderScreen, withChatAction, NavHistory } = require('../../utils/ui');
 const { sendHomeCard } = require('./onboarding');
 
-async function sendQrisInvoiceCard(ctx, { config, orderId, amount, fee, netAmount, qrUrl }) {
+async function sendQrisInvoiceCard(ctx, { config, orderId, amount, fee, netAmount, qrUrl, expiresAt }) {
+  const remaining = formatRemaining(expiresAt - Date.now());
   const caption = [
     `🧾 TAGIHAN QRIS • ${config.WATERMARK}`,
     `Order ID: <code>${orderId}</code>`,
     `Nominal: Rp${Number(amount).toLocaleString('id-ID')}`,
     `Fee: Rp${Number(fee).toLocaleString('id-ID')} • Masuk: Rp${Number(netAmount).toLocaleString('id-ID')}`,
+    `Sisa Waktu: <b>${remaining}</b>`,
     `Status: Menunggu Pembayaran`
   ].join('\n');
   const kb = qrisActionKeyboard(orderId);
-  if (qrUrl) return ctx.replyWithPhoto(qrUrl, { caption, parse_mode: 'HTML', ...kb }).catch(() => ctx.reply(caption, { parse_mode: 'HTML', ...kb }));
-  return ctx.reply(caption, { parse_mode: 'HTML', ...kb });
+  const sent = qrUrl
+    ? await ctx.replyWithPhoto(qrUrl, { caption, parse_mode: 'HTML', ...kb }).catch(() => ctx.reply(caption, { parse_mode: 'HTML', ...kb }))
+    : await ctx.reply(caption, { parse_mode: 'HTML', ...kb });
+
+  return {
+    sent,
+    messageMeta: {
+      chatId: sent?.chat?.id,
+      messageId: sent?.message_id,
+      hasPhoto: Boolean(sent?.photo && sent.photo.length)
+    }
+  };
 }
 
-function registerUserFeatures(bot, { store, config }) {
+function registerUserFeatures(bot, { store, config, qrisExpiry }) {
   const pendingInput = new Map();
   const inFlightOrders = new Set();
   const nav = new NavHistory(10);
@@ -56,7 +69,7 @@ function registerUserFeatures(bot, { store, config }) {
     const s = store.getSettings();
     return renderScreen(ctx, {
       photo: thumb,
-      text: `<b>📖 CARA PAKAI ${config.BRAND_NAME}</b>\n1. /start → kontak asli (1/2) & lokasi (2/2).\n2. Buat QRIS (min. Rp${Number(s.MIN_TOPUP).toLocaleString('id-ID')}).\n3. API Key, Webhook, & WD (min. Rp${Number(s.MIN_WD).toLocaleString('id-ID')}).`,
+      text: `<b>📖 CARA PAKAI ${config.BRAND_NAME}</b>\n1. /start → kontak asli (1/2) & lokasi (2/2).\n2. Buat QRIS (min. Rp${Number(s.MIN_TOPUP).toLocaleString('id-ID')}, auto-cancel 5 menit).\n3. API Key, Webhook, & WD (min. Rp${Number(s.MIN_WD).toLocaleString('id-ID')}).`,
       backTo: 'u:about',
       nextTo: 'u:qris'
     });
@@ -113,11 +126,14 @@ function registerUserFeatures(bot, { store, config }) {
     );
     if (!r.ok) return ctx.reply(`Gagal QRIS: ${r.data?.status_message || 'Error'}`);
     const qrUrl = (r.data.actions || []).find((a) => a.name === 'generate-qr-code')?.url || null;
-    await store.createTransaction({ orderId, userId: uid, source: 'bot', amount, fee, netAmount, status: 'pending', qrUrl, createdAt: new Date().toISOString() });
-    return sendQrisInvoiceCard(ctx, { config, orderId, amount, fee, netAmount, qrUrl });
+    const nowIso = new Date().toISOString();
+    const expiresAt = Date.now() + 5 * 60 * 1000;
+    const tx = await store.createTransaction({ orderId, userId: uid, source: 'bot', amount, fee, netAmount, status: 'pending', qrUrl, createdAt: nowIso, expiresAt });
+    const { messageMeta } = await sendQrisInvoiceCard(ctx, { config, orderId, amount, fee, netAmount, qrUrl, expiresAt });
+    const updatedTx = await store.updateTransaction(orderId, { messageMeta }) || { ...tx, messageMeta };
+    qrisExpiry?.schedule(updatedTx, messageMeta);
   });
 
-  // ===== WITHDRAW INTERAKTIF =====
   bot.action('u:wd', async (ctx) => {
     await ctx.answerCbQuery().catch(() => {});
     const uid = String(ctx.from.id);
@@ -289,6 +305,7 @@ function registerUserFeatures(bot, { store, config }) {
       if (r.status === 412) return ctx.answerCbQuery('Cek status dulu di Midtrans.', { show_alert: true });
       const changed = await store.transitionStatusIf(orderId, 'pending', 'cancelled', { cancelledAt: new Date().toISOString() });
       if (!changed) return ctx.answerCbQuery('Status sudah berubah.', { show_alert: true });
+      qrisExpiry?.clear(orderId);
       await ctx.answerCbQuery('Dibatalkan.').catch(() => {});
       const txt = `❌ <b>QRIS DIBATALKAN</b> • <i>${config.WATERMARK}</i>\nOrder: <code>${orderId}</code>`;
       return ctx.editMessageCaption(txt, { parse_mode: 'HTML' }).catch(() => ctx.editMessageText(txt, { parse_mode: 'HTML' }).catch(() => {}));
@@ -317,8 +334,13 @@ function registerUserFeatures(bot, { store, config }) {
       );
       if (!r.ok) return ctx.reply(`Gagal QRIS: ${r.data?.status_message || 'Error'}`);
       const qrUrl = (r.data.actions || []).find((a) => a.name === 'generate-qr-code')?.url || null;
-      await store.createTransaction({ orderId, userId: uid, source: 'bot', amount, fee, netAmount, status: 'pending', qrUrl, createdAt: new Date().toISOString() });
-      return sendQrisInvoiceCard(ctx, { config, orderId, amount, fee, netAmount, qrUrl });
+      const nowIso = new Date().toISOString();
+      const expiresAt = Date.now() + 5 * 60 * 1000;
+      const tx = await store.createTransaction({ orderId, userId: uid, source: 'bot', amount, fee, netAmount, status: 'pending', qrUrl, createdAt: nowIso, expiresAt });
+      const { messageMeta } = await sendQrisInvoiceCard(ctx, { config, orderId, amount, fee, netAmount, qrUrl, expiresAt });
+      const updatedTx = await store.updateTransaction(orderId, { messageMeta }) || { ...tx, messageMeta };
+      qrisExpiry?.schedule(updatedTx, messageMeta);
+      return;
     }
 
     if (state.mode === 'wd_amount') {
