@@ -4,6 +4,7 @@ const { Telegraf } = require('telegraf');
 const CONFIG = require('./src/config/config');
 const { Store } = require('./src/storage/store');
 const { TelegramNotifier } = require('./src/services/notifier');
+const { QrisExpiryManager } = require('./src/services/qrisExpiry');
 const { registerRoutes } = require('./src/routes/webhook');
 const { registerOnboarding, guardUser } = require('./src/handlers/user/onboarding');
 const { registerUserFeatures } = require('./src/handlers/user/features');
@@ -14,11 +15,12 @@ store.init();
 
 const bot = new Telegraf(CONFIG.BOT_TOKEN);
 const notifier = new TelegramNotifier(bot, CONFIG);
+const qrisExpiry = new QrisExpiryManager({ bot, store, config: CONFIG });
 
 const app = express();
 app.use(express.json());
 
-const deps = { bot, store, config: CONFIG, notifier };
+const deps = { bot, store, config: CONFIG, notifier, qrisExpiry };
 registerRoutes(app, deps);
 registerOnboarding(bot, deps);
 
@@ -37,6 +39,7 @@ app.listen(CONFIG.PORT, () => console.log(`[${CONFIG.WATERMARK}] HTTP listening 
 
 bot.launch().then(async () => {
   await notifier.initBotProfile();
+  await qrisExpiry.resumePending();
   console.log(`[${CONFIG.WATERMARK}] Telegram bot started`);
 });
 
