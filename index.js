@@ -28,6 +28,10 @@ bot.action(/^qris_/, guardUser(store, CONFIG));
 registerUserFeatures(bot, deps);
 registerOwnerPanel(bot, deps);
 
+bot.catch((err, ctx) => {
+  console.error(`[${CONFIG.WATERMARK}][BOT_ERR] update=${ctx.updateType}`, err?.message || err);
+});
+
 app.listen(CONFIG.PORT, () => console.log(`[${CONFIG.WATERMARK}] HTTP listening on :${CONFIG.PORT}`));
 
 bot.launch().then(async () => {
