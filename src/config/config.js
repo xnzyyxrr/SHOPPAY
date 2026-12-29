@@ -7,7 +7,9 @@ const CONFIG = {
 
   PORT: 3000,
   BASE_URL: '',
-  FALLBACK_THUMBNAIL_URL: '',
+
+  // Thumbnail utama dari URL konfig (dipakai di /start, menu, & notifikasi channel)
+  THUMBNAIL_URL: 'https://i.imgur.com/8Km9t7W.png',
 
   DEFAULTS: {
     MAINTENANCE: false,
