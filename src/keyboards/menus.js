@@ -2,30 +2,50 @@ const { Markup } = require('telegraf');
 
 const WD_METHODS = [
   { code: 'DANA', label: 'DANA' },
-  { code: 'GOPAY', label: 'GoPay' },
+  { code: 'BRI', label: 'BRI' },
+  { code: 'GOPAY', label: 'GOPAY' },
+  { code: 'BNI', label: 'BNI' },
   { code: 'OVO', label: 'OVO' },
-  { code: 'SHOPEEPAY', label: 'ShopeePay' },
   { code: 'BCA', label: 'BCA' },
-  { code: 'SEABANK', label: 'SeaBank' }
+  { code: 'SHOPEEPAY', label: 'SHOPEEPAY' },
+  { code: 'SEABANK', label: 'SEABANK' },
+  { code: 'MANDIRI', label: 'MANDIRI' }
 ];
 
+function regStartKeyboard() {
+  return Markup.inlineKeyboard([
+    [
+      Markup.button.callback('✅ REGISTRASI', 'reg:start'),
+      Markup.button.callback('❌ Batalkan REGISTRASI', 'reg:cancel')
+    ]
+  ]);
+}
+
 function contactKeyboard() {
-  return Markup.keyboard([[Markup.button.contactRequest('📱 Kirim Kontak Asli (Wajib 1/2)')]]).oneTime().resize();
+  return Markup.keyboard([[Markup.button.contactRequest('📱 Kirim Kontak')]]).oneTime().resize();
 }
 
 function locationKeyboard() {
-  return Markup.keyboard([[Markup.button.locationRequest('📍 Kirim Lokasi Realtime (Wajib 2/2)')]]).oneTime().resize();
+  return Markup.keyboard([[Markup.button.locationRequest('📍 Kirim Lokasi')]]).oneTime().resize();
 }
 
-function userMainMenu(isOwner, brand = 'SHOPPAY') {
+function userMainMenu(isOwner) {
   const rows = [
-    [Markup.button.callback('🧾 Buat QRIS', 'u:qris'), Markup.button.callback('💰 Profil & Saldo', 'u:profile')],
-    [Markup.button.callback('🔑 API Key', 'u:api'), Markup.button.callback('💸 Withdraw', 'u:wd')],
-    [Markup.button.callback('📜 Riwayat', 'u:history'), Markup.button.callback('❓ Bantuan', 'u:help')],
-    [Markup.button.callback(`ℹ️ About ${brand}`, 'u:about'), Markup.button.callback('📖 Cara Pakai', 'u:guide')]
+    [Markup.button.callback('Buat QRIS', 'u:qris'), Markup.button.callback('Profile', 'u:profile')],
+    [Markup.button.callback('API Key', 'u:api'), Markup.button.callback('Withdraw', 'u:wd')],
+    [Markup.button.callback('Riwayat', 'u:history'), Markup.button.callback('Bantuan', 'u:help')],
+    [Markup.button.callback('About', 'u:about'), Markup.button.callback('Tutorial', 'u:guide')]
   ];
   if (isOwner) rows.push([Markup.button.callback('👑 Panel Owner', 'o:dash')]);
   return Markup.inlineKeyboard(rows);
+}
+
+function apiMenuKeyboard() {
+  return Markup.inlineKeyboard([
+    [Markup.button.callback('GetKey', 'u:api_gen'), Markup.button.callback('Delete', 'u:api_rev')],
+    [Markup.button.callback('Set Webhook', 'u:api_wh')],
+    [Markup.button.callback('Back', 'u:home')]
+  ]);
 }
 
 function wdMethodKeyboard() {
@@ -37,29 +57,34 @@ function wdMethodKeyboard() {
       )
     );
   }
-  rows.push([Markup.button.callback('⬅️ Back', 'u:home')]);
+  rows.push([Markup.button.callback('Back', 'u:home')]);
   return Markup.inlineKeyboard(rows);
 }
 
 function wdAmountKeyboard(methodCode) {
   return Markup.inlineKeyboard([
     [
-      Markup.button.callback('Rp25.000', `wd_amt:${methodCode}:25000`),
+      Markup.button.callback('Rp10.000', `wd_amt:${methodCode}:10000`),
+      Markup.button.callback('Rp25.000', `wd_amt:${methodCode}:25000`)
+    ],
+    [
+      Markup.button.callback('Rp30.000', `wd_amt:${methodCode}:30000`),
       Markup.button.callback('Rp50.000', `wd_amt:${methodCode}:50000`)
     ],
     [
       Markup.button.callback('Rp100.000', `wd_amt:${methodCode}:100000`),
-      Markup.button.callback('Rp250.000', `wd_amt:${methodCode}:250000`)
+      Markup.button.callback('KetikNominal', `wd_custom:${methodCode}`)
     ],
-    [Markup.button.callback('✍️ Input Harga Manual', `wd_custom:${methodCode}`)],
-    [Markup.button.callback('⬅️ Ganti Metode', 'u:wd')]
+    [Markup.button.callback('Back', 'u:wd')]
   ]);
 }
 
-function wdConfirmKeyboard(methodCode, amount) {
+function wdConfirmKeyboard() {
   return Markup.inlineKeyboard([
-    [Markup.button.callback('✅ Ajukan Penarikan', `wd_submit:${methodCode}:${amount}`)],
-    [Markup.button.callback('⬅️ Ganti Nominal', `wd_method:${methodCode}`)]
+    [
+      Markup.button.callback('Withdraw', 'wd_final:ok'),
+      Markup.button.callback('Batalkan', 'wd_final:no')
+    ]
   ]);
 }
 
@@ -81,9 +106,11 @@ function ownerMenu() {
 
 module.exports = {
   WD_METHODS,
+  regStartKeyboard,
   contactKeyboard,
   locationKeyboard,
   userMainMenu,
+  apiMenuKeyboard,
   wdMethodKeyboard,
   wdAmountKeyboard,
   wdConfirmKeyboard,
