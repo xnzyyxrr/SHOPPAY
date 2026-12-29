@@ -45,9 +45,7 @@ async function getTransactionStatus({ serverKey, isSandbox, orderId }) {
 }
 
 async function cancelTransaction({ serverKey, isSandbox, orderId }) {
-  if (!hasMidtransKey(serverKey)) {
-    return { ok: false, status: 400, data: {} };
-  }
+  if (!hasMidtransKey(serverKey)) return { ok: false, status: 400, data: {} };
   const res = await fetch(`${getBaseUrl(isSandbox)}/v2/${encodeURIComponent(orderId)}/cancel`, {
     method: 'POST',
     headers: { Authorization: getAuthHeader(serverKey), Accept: 'application/json' }
