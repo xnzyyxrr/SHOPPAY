@@ -9,7 +9,7 @@ async function forwardToUserWebhook(user, payload) {
   await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-SHOPPAY-Signature': sig }, body }).catch(() => {});
 }
 
-function registerRoutes(app, { bot, store, config, notifier }) {
+function registerRoutes(app, { bot, store, config, notifier, qrisExpiry }) {
   app.get('/health', (_req, res) => res.json({ ok: true, brand: config.WATERMARK, uptimeSec: Math.floor(process.uptime()) }));
 
   app.post('/webhook/midtrans', async (req, res) => {
@@ -29,6 +29,7 @@ function registerRoutes(app, { bot, store, config, notifier }) {
     if (isPaid) {
       const settled = await store.transitionStatusIf(orderId, 'pending', 'settled', { settledAt: new Date().toISOString() });
       if (settled) {
+        qrisExpiry?.clear(orderId);
         await store.creditBalance(tx.userId, tx.netAmount, { orderId, type: tx.source === 'api' ? 'api_qris' : 'topup_qris', note: `QRIS ${orderId}` });
         const u = store.getUser(tx.userId);
         notifier?.notifyPaymentSuccess({ orderId, displayName: u?.firstName || u?.username || 'Pengguna', amount: tx.amount, netAmount: tx.netAmount, source: tx.source || 'bot' });
@@ -37,8 +38,8 @@ function registerRoutes(app, { bot, store, config, notifier }) {
         await forwardToUserWebhook(u, { event: 'payment.settled', orderId, amount: tx.amount, netAmount: tx.netAmount });
         return res.status(200).json({ ok: true });
       }
-      if (tx.status === 'cancelled') {
-        await store.transitionStatusIf(orderId, 'cancelled', 'needs_review', { reviewReason: 'settlement_after_cancel', flaggedAt: new Date().toISOString() });
+      if (tx.status === 'cancelled' || tx.status === 'expired') {
+        await store.transitionStatusIf(orderId, tx.status, 'needs_review', { reviewReason: `settlement_after_${tx.status}`, flaggedAt: new Date().toISOString() });
         for (const oid of config.OWNER_IDS || []) {
           await bot.telegram.sendMessage(oid, `⚠️ <b>NEEDS REVIEW</b> • <i>${config.WATERMARK}</i>\nOrder: <code>${orderId}</code>`, { parse_mode: 'HTML' }).catch(() => {});
         }
@@ -49,7 +50,10 @@ function registerRoutes(app, { bot, store, config, notifier }) {
     if (['expire', 'cancel', 'deny'].includes(txStatus)) {
       const nextStatus = txStatus === 'expire' ? 'expired' : 'cancelled';
       const changed = await store.transitionStatusIf(orderId, 'pending', nextStatus, { closedAt: new Date().toISOString() });
-      if (changed) await bot.telegram.sendMessage(tx.userId, `ℹ️ Tagihan <code>${orderId}</code> berstatus <b>${nextStatus}</b>.`, { parse_mode: 'HTML' }).catch(() => {});
+      if (changed) {
+        qrisExpiry?.clear(orderId);
+        await bot.telegram.sendMessage(tx.userId, `ℹ️ Tagihan <code>${orderId}</code> berstatus <b>${nextStatus}</b>.`, { parse_mode: 'HTML' }).catch(() => {});
+      }
     }
     return res.status(200).json({ ok: true });
   });
@@ -69,8 +73,10 @@ function registerRoutes(app, { bot, store, config, notifier }) {
     if (!r.ok) return res.status(502).json({ ok: false, message: 'Midtrans error', detail: r.data });
 
     const qrAction = (r.data.actions || []).find((a) => a.name === 'generate-qr-code');
-    await store.createTransaction({ orderId, userId: user.id, source: 'api', amount, fee, netAmount, status: 'pending', qrUrl: qrAction?.url || null, createdAt: new Date().toISOString() });
-    return res.json({ ok: true, orderId, amount, fee, netAmount, qrUrl: qrAction?.url || null });
+    const nowIso = new Date().toISOString();
+    const expiresAt = Date.now() + 5 * 60 * 1000;
+    await store.createTransaction({ orderId, userId: user.id, source: 'api', amount, fee, netAmount, status: 'pending', qrUrl: qrAction?.url || null, createdAt: nowIso, expiresAt });
+    return res.json({ ok: true, orderId, amount, fee, netAmount, expiresAt, qrUrl: qrAction?.url || null });
   });
 }
 
