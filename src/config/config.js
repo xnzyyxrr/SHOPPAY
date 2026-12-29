@@ -12,8 +12,8 @@ const CONFIG = {
 
   DEFAULTS: {
     MAINTENANCE: false,
-    MIN_TOPUP: 5000,
-    MAX_TOPUP: 5000000,
+    MIN_TOPUP: 1000,
+    MAX_TOPUP: 0,
     MIN_WD: 0,
     TOPUP_FEE_FLAT: 0,
     TOPUP_FEE_PERCENT: 0,
