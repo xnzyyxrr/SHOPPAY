@@ -33,18 +33,14 @@ class TelegramNotifier {
     this.lastChatAt = new Map();
     this.recentDedup = new Map();
     this.botUsername = '';
-    this.botPhotoFileId = config.FALLBACK_THUMBNAIL_URL || null;
+    this.thumbnailUrl = config.THUMBNAIL_URL || null;
   }
 
   async initBotProfile() {
     try {
       const me = await this.bot.telegram.getMe();
       this.botUsername = me.username || '';
-      if (!this.config.FALLBACK_THUMBNAIL_URL) {
-        const photos = await this.bot.telegram.getUserProfilePhotos(me.id, 0, 1);
-        const sizes = photos?.photos?.[0];
-        if (sizes && sizes.length) this.botPhotoFileId = sizes[sizes.length - 1].file_id;
-      }
+      this.thumbnailUrl = this.config.THUMBNAIL_URL || null;
     } catch {}
   }
 
@@ -146,7 +142,7 @@ class TelegramNotifier {
       `Saldo Masuk: <b>Rp${Number(netAmount || 0).toLocaleString('id-ID')}</b>`
     ].join('\n');
     const dedupKey = crypto.createHash('sha1').update(`pay:${orderId}`).digest('hex');
-    this.enqueue({ chatId: ch.PAYMENT_SUCCESS_CHANNEL_ID, text, photo: this.botPhotoFileId, replyMarkup: this.buildPlayBotKeyboard('pay'), dedupKey });
+    this.enqueue({ chatId: ch.PAYMENT_SUCCESS_CHANNEL_ID, text, photo: this.thumbnailUrl, replyMarkup: this.buildPlayBotKeyboard('pay'), dedupKey });
   }
 
   notifyRegisterSuccess({ userId, displayName, phone }) {
@@ -159,7 +155,7 @@ class TelegramNotifier {
       `Status: <b>Terverifikasi</b>`
     ].join('\n');
     const dedupKey = crypto.createHash('sha1').update(`reg:${userId}:${phone}`).digest('hex');
-    this.enqueue({ chatId: ch.REGISTER_SUCCESS_CHANNEL_ID, text, photo: this.botPhotoFileId, replyMarkup: this.buildPlayBotKeyboard('reg'), dedupKey });
+    this.enqueue({ chatId: ch.REGISTER_SUCCESS_CHANNEL_ID, text, photo: this.thumbnailUrl, replyMarkup: this.buildPlayBotKeyboard('reg'), dedupKey });
   }
 
   notifyWithdrawSuccess({ wdId, displayName, amount, destination }) {
@@ -173,7 +169,7 @@ class TelegramNotifier {
       `Nominal: <b>Rp${Number(amount || 0).toLocaleString('id-ID')}</b>`
     ].join('\n');
     const dedupKey = crypto.createHash('sha1').update(`wd:${wdId}`).digest('hex');
-    this.enqueue({ chatId: ch.WITHDRAW_SUCCESS_CHANNEL_ID, text, photo: this.botPhotoFileId, replyMarkup: this.buildPlayBotKeyboard('wd'), dedupKey });
+    this.enqueue({ chatId: ch.WITHDRAW_SUCCESS_CHANNEL_ID, text, photo: this.thumbnailUrl, replyMarkup: this.buildPlayBotKeyboard('wd'), dedupKey });
   }
 }
 
